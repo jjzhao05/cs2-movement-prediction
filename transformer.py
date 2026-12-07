@@ -46,6 +46,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 from torch.utils.data import DataLoader
 
 from dataset import GLOBAL_INPUTS, PLAYER_INPUTS, UTILITY_INPUTS, MirageRounds, collate_rounds
@@ -212,8 +213,14 @@ class MirageTransformer(nn.Module):
 
         tw, gw, sw = windows(tracks), windows(grenades), windows(spotted_by)
         pw = windows(pad.reshape(B, T, TOKENS)).reshape(B * T * W, TOKENS)
+        # W copies of every step don't fit in GPU memory for training (10 s ran out on a 48 GB A40),
+        # so each block's activations are recomputed in the backward pass instead of kept.
+        recompute = self.training and torch.is_grad_enabled()
         for block in self.blocks:
-            tw, gw = block(tw, gw, mask, pw, sw)
+            if recompute:
+                tw, gw = checkpoint(block, tw, gw, mask, pw, sw, use_reentrant=False)
+            else:
+                tw, gw = block(tw, gw, mask, pw, sw)
         return tw[:, -1].reshape(B, T, TRACKS, d), gw[:, -1].reshape(B, T, MAX_UTILITY, d)
 
     def forward(self, batch):

@@ -20,7 +20,7 @@ and is compared against simple baselines.
 ```
 .rar archives ──extract_rars.py──> data/*.dem ──build_dataset.py──> processed/*.npz ──build_sql.py──> mirage.db
                                                                           │
-                                                        dataset.py ──> baselines.ipynb, transformer.py
+                                                        dataset.py ──> baselines.ipynb, transformer.py, transformer_moving.py
 ```
 
 | File | What it does |
@@ -33,6 +33,7 @@ and is compared against simple baselines.
 | `baselines.ipynb` | Stay still, constant velocity, kNN, per-player GRU |
 | `gru.py` | The per-player GRU on its own: training (CPU or GPU, resumable), test predictions |
 | `transformer.py` | The transformer: model, training and evaluation |
+| `transformer_moving.py` | Separate full-round transformer that weights moving players more during training |
 | `visualize.py` | Draws saved predictions on the map (PNG or GIF) and breaks down the metrics |
 | `app.py` | Mirage Replay: interactive Streamlit replay of saved predictions (player in `assets/replay.html`) |
 | `build_map.py` | Draws the Mirage map in `assets/` from the game's radar |
@@ -48,6 +49,7 @@ and is compared against simple baselines.
 pip install awpy demoparser2 polars numpy torch scikit-learn scikit-image pandas nbclient ipykernel matplotlib streamlit
 python main.py --skip baselines      # parse demos in data/ and build mirage.db
 python transformer.py                # train the full-round transformer
+python transformer_moving.py         # train the movement-weighted full-round transformer
 python gru.py --device cuda          # train the per-player GRU baseline (GPU)
 python main.py --only baselines      # evaluate all baselines, reusing the trained GRU
 ```
@@ -64,6 +66,7 @@ python main.py --only baselines      # evaluate all baselines, reusing the train
 | `transformer.py` | `--eval-only` | Skip training, evaluate the saved checkpoint |
 | `transformer.py` | `--resume` | Continue from the last finished epoch (e.g. after a job time limit) |
 | `transformer.py` | `--save-predictions val test` | Splits whose every prediction is saved (default `val test`) |
+| `transformer_moving.py` | `--moving-weight N` | Weight for players with ≥300 units net XY movement over the preceding 3 s (default 3; others have weight 1) |
 | `gru.py` | `--device cuda\|cpu\|dml` | Compute device (on a GPU the whole training set is kept in GPU memory) |
 | `gru.py` | `--resume` | Continue from the last finished epoch |
 | `gru.py` | `--retrain` | Train even if a checkpoint for this training data exists |
@@ -73,7 +76,7 @@ Progress is logged to `logs/`. A training run writes to `checkpoints/`:
 
 | File | Contents |
 |---|---|
-| `<name>.pt` | Best model (by val minADE@6 at 10 s) |
+| `<name>.pt` | Best model (by val minADE@6 at 10 s; moving-player minADE@6 for `transformer_moving.py`) |
 | `<name>.last.pt` | Latest epoch with optimizer state, for `--resume` |
 | `<name>.history.json` | Per epoch: loss, learning rate, full validation metrics |
 | `<name>.metrics.json` | Final val/test metrics, including callout accuracy and off-map rate |
@@ -98,7 +101,7 @@ streamlit run app.py
 ```
 
 An interactive 2D replay of any model's test predictions. Pick the **model** in the sidebar: every
-`checkpoints/*.predictions_<split>.npz` is listed, i.e. the transformer (written by `transformer.py`),
+`checkpoints/*.predictions_<split>.npz` is listed, i.e. the original or movement-weighted transformer,
 the per-player GRU (written by `gru.py`) and stay still, constant velocity, kNN and the GRU again
 (written by the last cells of `baselines.ipynb`). All go through `transformer.save_player_predictions`
 or `Predictions`, so they share one format:
@@ -144,7 +147,8 @@ than `scp`): run Globus Connect Personal on this machine, then in the Globus web
 ```bash
 # on Delta
 bash delta/submit.sh smoke          # 1 epoch on 20 rounds: checks venv, GPU and data
-bash delta/submit.sh all            # transformer, its 3 ablations and the GRU, one GPU job each
+bash delta/submit.sh smoke_moving   # 1 epoch on 20 rounds: checks weighted training
+bash delta/submit.sh all            # original transformer, movement-weighted transformer, GRU
 bash delta/submit.sh baselines      # GRU, then baselines.ipynb once it has finished (kNN etc. predictions for app.py)
 squeue -u $USER                     # queue; output in logs/slurm-<name>-<jobid>.out
 ```
@@ -266,11 +270,24 @@ All four save their test predictions to `checkpoints/<model>.predictions_test.np
 - **Training:** winner-takes-all.
 - **History variants:** the 3 s / 10 s variants give each step its own strict history window.
 
+### Movement-weighted transformer — `transformer_moving.py`
+
+Uses the same architecture and full-round context as `transformer.py`. At each prediction step,
+players whose net XY displacement over the preceding 3 s is at least 300 game units receive 3 times
+the weight of other players in the distance, uncertainty and path-probability losses. This excludes
+jiggles that return near the starting point and jump spots with little XY displacement. The first 3 s
+of a round use the base weight. The best checkpoint is selected by this same net-moving subset's
+validation minADE@6 at 10 s. It saves separate `transformer_moving_full` checkpoints, predictions
+and logs. Delta's `all` command submits this model and the original full-round model; the 3 s and
+10 s context-window jobs are no longer submitted.
+
 ---
 
 ## Metrics
 
-Reported at **3, 5 and 10 s**, for all players and for moving players (≥ 100 u/s).
+Reported at **3, 5 and 10 s**, for all players and for moving players. The original model uses
+instantaneous speed ≥100 u/s; the movement-weighted model uses net displacement ≥300 units over
+the preceding 3 s. Its saved prediction file uses that same net definition for visualizations.
 1 game unit ≈ 1.9 cm.
 
 | Metric | Description |

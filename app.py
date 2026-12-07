@@ -162,7 +162,8 @@ def round_table(path: str):
     return rows
 
 
-MODEL_NAMES = {"transformer_full": "Transformer", "transformer_3": "Transformer (3 s history)",
+MODEL_NAMES = {"transformer_full": "Transformer", "transformer_moving_full": "Transformer (net moving weighted)",
+               "transformer_3": "Transformer (3 s history)",
                "transformer_10": "Transformer (10 s history)", "transformer_full_fullinfo": "Transformer (full info)",
                "knn": "kNN (k=6)", "per_player_gru": "Per-player GRU", "constant_velocity": "Constant velocity",
                "stay_still": "Stay still"}

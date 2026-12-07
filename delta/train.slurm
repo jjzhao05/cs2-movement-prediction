@@ -17,6 +17,7 @@ cd "$SLURM_SUBMIT_DIR"
 source delta/config.sh
 module load "$PYTHON_MODULE" 2>/dev/null || true
 source "$VENV/bin/activate"
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True  # less fragmentation with variable round lengths
 
 echo "$(date)  job $SLURM_JOB_ID (restart ${SLURM_RESTART_COUNT:-0}) on $(hostname): $* --resume"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
