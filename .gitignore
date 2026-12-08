@@ -7,3 +7,7 @@ logs/
 checkpoints/
 plots/
 processed.zip
+warehouse/
+
+# Trained model weights
+*.pt

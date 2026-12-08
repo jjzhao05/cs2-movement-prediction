@@ -47,6 +47,28 @@ INT_FEATURES = {
 }
 KINDS = {"is_smoke": "smoke", "is_inferno": "inferno", "is_flash": "flash", "is_he": "he", "is_decoy": "decoy"}
 
+# Fixed schemas for the per-round tables. Without them pyarrow infers a column that is null in
+# every row of a demo (e.g. plant_site when the bomb is never planted) as type null, and DuckDB,
+# which takes the first file's schema for a glob, then fails or mistypes the other files.
+_SIDE_COLS = ("score", "players", "money_start", "equip", "cash_spent", "kills", "survivors")
+ROUNDS_SCHEMA = pa.schema(
+    [("demo", pa.string()), ("round_num", pa.int32()), ("tickrate", pa.int32()),
+     ("start_tick", pa.int64()), ("freeze_end_tick", pa.int64()), ("end_tick", pa.int64()),
+     ("n_steps", pa.int32()), ("duration_s", pa.float64()), ("winner", pa.string()),
+     ("t_team", pa.string()), ("ct_team", pa.string()), ("bomb_planted", pa.int8()),
+     ("plant_site", pa.string()), ("plant_s", pa.float64()),
+     ("first_death_side", pa.string()), ("first_death_s", pa.float64())]
+    + [(f"{side}_{col}", pa.int64()) for side in SIDES for col in _SIDE_COLS]
+)
+ROUND_PLAYERS_SCHEMA = pa.schema([
+    ("demo", pa.string()), ("round_num", pa.int32()), ("slot", pa.int8()), ("side", pa.string()),
+    ("steamid", pa.int64()), ("name", pa.string()), ("team", pa.string()),
+    ("kills", pa.int32()), ("shots", pa.int32()), ("dmg_dealt", pa.float64()), ("dmg_taken", pa.float64()),
+    ("footsteps", pa.int32()), ("died", pa.int8()), ("death_s", pa.float64()),
+    ("money_start", pa.int64()), ("equip_value", pa.int64()), ("cash_spent", pa.int64()),
+    ("primary", pa.string()), ("dist_travelled", pa.float64()),
+])
+
 
 def strings(table, idx):
     """Look up per-demo string ids; id 0 (missing) becomes null."""
@@ -108,7 +130,7 @@ def demo_tables(raw, demo, names):
     t, s = np.nonzero(slot_valid)
     cats, cat_names = raw["player_cat"], names["player_categoricals"]
     ps = {
-        "demo": pa.array([demo] * len(t)),
+        "demo": pa.array([demo] * len(t), type=pa.string()),
         "round_num": pa.array(round_num[round_of_step[t]]),
         "step": pa.array(step_in_round[t].astype(np.int32)),
         "slot": pa.array(s.astype(np.int8)),
@@ -133,7 +155,7 @@ def demo_tables(raw, demo, names):
 
     # ------------------------------------------------------------ round_steps
     rs = {
-        "demo": pa.array([demo] * T),
+        "demo": pa.array([demo] * T, type=pa.string()),
         "round_num": pa.array(round_num[round_of_step]),
         "step": pa.array(step_in_round.astype(np.int32)),
         "tick": pa.array((raw["round_ticks"][round_of_step, 1] + step_in_round * step_ticks).astype(np.int64)),
@@ -148,7 +170,7 @@ def demo_tables(raw, demo, names):
     # ------------------------------------------------------------ spotted_by (sparse)
     st, ss, sb = np.nonzero(spotted_by)
     sp = {
-        "demo": pa.array([demo] * len(st)),
+        "demo": pa.array([demo] * len(st), type=pa.string()),
         "round_num": pa.array(round_num[round_of_step[st]]),
         "step": pa.array(step_in_round[st].astype(np.int32)),
         "slot": pa.array(ss.astype(np.int8)),
@@ -162,7 +184,7 @@ def demo_tables(raw, demo, names):
     kind_cols = [U[k] for k in KINDS]
     kind = np.array(list(KINDS.values()), dtype=object)[u[:, kind_cols].argmax(1)]
     ud = {
-        "demo": pa.array([demo] * len(ut)),
+        "demo": pa.array([demo] * len(ut), type=pa.string()),
         "round_num": pa.array(round_num[round_of_step[ut]]),
         "step": pa.array(step_in_round[ut].astype(np.int32)),
         "token": pa.array(uk.astype(np.int8)),
@@ -246,8 +268,8 @@ def demo_tables(raw, demo, names):
             })
 
     return {
-        "rounds": pa.Table.from_pylist(rounds),
-        "round_players": pa.Table.from_pylist(players),
+        "rounds": pa.Table.from_pylist(rounds, schema=ROUNDS_SCHEMA),
+        "round_players": pa.Table.from_pylist(players, schema=ROUND_PLAYERS_SCHEMA),
         "round_steps": pa.table(rs),
         "player_steps": pa.table(ps),
         "spotted_by": pa.table(sp),
