@@ -178,6 +178,7 @@ def model_name(path):
 def prediction_files():
     """Transformer first, then the baselines from strongest to simplest, then anything else."""
     files = list((ROOT / "checkpoints").glob("*.predictions_*.npz"))
+    files += list((ROOT / "assets").glob("*.predictions_*.npz"))
     order = list(MODEL_NAMES)
     files.sort(key=lambda p: (order.index(p.name.split(".")[0]) if p.name.split(".")[0] in order else len(order), p.name))
     extra = [Path(a) for a in sys.argv[1:] if a.endswith(".npz")]

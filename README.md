@@ -100,6 +100,8 @@ where predictions go wrong, path-probability calibration and training curves to 
 streamlit run app.py
 ```
 
+The bundled demos include five matches from the Transformer test predictions, with both team perspectives, and are available without training or downloading checkpoints.
+
 An interactive 2D replay of any model's test predictions. Pick the **model** in the sidebar: every
 `checkpoints/*.predictions_<split>.npz` is listed, i.e. the original or movement-weighted transformer,
 the per-player GRU (written by `gru.py`) and stay still, constant velocity, kNN and the GRU again
