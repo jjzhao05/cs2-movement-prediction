@@ -11,3 +11,5 @@ warehouse/
 
 # Trained model weights
 *.pt
+
+.claude/
