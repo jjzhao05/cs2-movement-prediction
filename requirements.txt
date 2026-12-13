@@ -1,0 +1,6 @@
+streamlit
+numpy
+matplotlib
+Pillow
+scipy
+scikit-image
